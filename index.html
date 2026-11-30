@@ -1,0 +1,89 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>English Battle</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>⚔️ ENGLISH BATTLE</h1>
+      <p>ĐẤU TRƯỜNG TIẾNG ANH</p>
+    </header>
+
+    <section id="home" class="panel">
+      <h2>Thử tài tiếng Anh!</h2>
+      <p>Trả lời đúng để giành lượt đánh caro.</p>
+
+      <label for="playerName">Tên người chơi</label>
+      <input id="playerName" placeholder="Nhập tên của bạn">
+
+      <h3>Chọn chế độ</h3>
+      <div class="modes">
+        <button class="mode active" data-mode="3">
+          CARO 3×3
+          <small>Nối 3 ô để thắng</small>
+        </button>
+        <button class="mode" data-mode="15">
+          CARO 15×15
+          <small>Nối 5 ô để thắng</small>
+        </button>
+      </div>
+
+      <button id="createBtn" class="primary">TẠO PHÒNG</button>
+
+      <div class="or">HOẶC</div>
+
+      <input id="roomCode" placeholder="Nhập mã phòng">
+      <button id="joinBtn" class="secondary">VÀO PHÒNG</button>
+      <p id="message"></p>
+    </section>
+
+    <section id="waiting" class="panel hidden">
+      <h2>PHÒNG CỦA BẠN</h2>
+      <p>Mã phòng:</p>
+      <div id="code" class="code">------</div>
+      <p id="waitingText">Đang chờ người chơi thứ hai...</p>
+      <button id="copyBtn" class="secondary">SAO CHÉP MÃ</button>
+    </section>
+
+    <section id="game" class="panel hidden">
+      <div class="players">
+        <div class="player">
+          <span id="name1">Người chơi 1</span>
+          <strong id="score1">0</strong>
+        </div>
+        <b>VS</b>
+        <div class="player">
+          <span id="name2">Người chơi 2</span>
+          <strong id="score2">0</strong>
+        </div>
+      </div>
+
+      <h3 id="turn">Đang chờ...</h3>
+
+      <div class="question">
+        <p>DỊCH SANG TIẾNG ANH</p>
+        <h2 id="word">Xin chào</h2>
+        <input id="answer" placeholder="Nhập câu trả lời">
+        <button id="answerBtn" class="primary">TRẢ LỜI</button>
+        <p id="answerMessage"></p>
+      </div>
+
+      <div id="board" class="board"></div>
+
+      <div id="result" class="hidden">
+        <h2 id="winner"></h2>
+        <p>Cả hai cùng xác nhận để chơi ván tiếp theo.</p>
+        <button id="againBtn" class="primary">CHƠI TIẾP</button>
+        <p id="readyText"></p>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
