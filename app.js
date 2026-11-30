@@ -13,6 +13,7 @@ let lastQuestion = -1;
 let channel = null;
 
 const words = [
+  // dễ
   ["Xin chào", "hello"],
   ["Cảm ơn", "thank you"],
   ["Gia đình", "family"],
@@ -21,14 +22,73 @@ const words = [
   ["Bạn bè", "friends"],
   ["Hạnh phúc", "happy"],
   ["Buổi sáng", "morning"],
-  ["Nước", "water"],
-  ["Món ăn", "food"],
   ["Con mèo", "cat"],
   ["Con chó", "dog"],
-  ["Xinh đẹp", "beautiful"],
-  ["Nhanh", "fast"],
-  ["Chậm", "slow"],
-  ["Chúc may mắn", "good luck"]
+  ["Chúc may mắn", "good luck"],
+  // khó
+  ["Kiên nhẫn", "patience"],
+  ["Thành tựu", "achievement"],
+  ["Môi trường", "environment"],
+  ["Kinh nghiệm", "experience"],
+  ["Trách nhiệm", "responsibility"],
+  ["Tự tin", "confident"],
+  ["Sáng tạo", "creative"],
+  ["Quyết tâm", "determination"],
+  ["Cơ hội", "opportunity"],
+  ["Thách thức", "challenge"],
+  ["Phát triển", "develop|development"],
+  ["Tưởng tượng", "imagine|imagination"],
+  ["Khó khăn", "difficulty"],
+  ["Thành công", "success"],
+  ["Thất bại", "failure"],
+  ["Ngạc nhiên", "surprised"],
+  ["Lịch sự", "polite"],
+  ["Hào phóng", "generous"],
+  ["Trung thực", "honest"],
+  ["Tò mò", "curious"],
+  ["Cô đơn", "lonely"],
+  ["Biết ơn", "grateful"],
+  ["Nguy hiểm", "dangerous"],
+  ["Quan trọng", "important"],
+  ["Tuyệt vời", "wonderful|amazing"],
+  ["Bí mật", "secret"],
+  ["Phiêu lưu", "adventure"],
+  ["Cuộc họp", "meeting"],
+  ["Chính phủ", "government"],
+  ["Nền kinh tế", "economy"],
+  ["Sức khỏe", "health"],
+  ["Giáo dục", "education"],
+  ["Công nghệ", "technology"],
+  ["Văn hóa", "culture"],
+  ["Truyền thống", "tradition"],
+  ["Tình bạn", "friendship"],
+  ["Tự do", "freedom"],
+  ["Hòa bình", "peace"],
+  ["Ô nhiễm", "pollution"],
+  ["Khí hậu", "climate"],
+  ["Thiên nhiên", "nature"],
+  ["Vũ trụ", "universe"],
+  ["Khoa học", "science"],
+  ["Phát minh", "invention"],
+  ["Thư viện", "library"],
+  ["Bệnh viện", "hospital"],
+  ["Sân bay", "airport"],
+  ["Thói quen", "habit"],
+  ["Lời khuyên", "advice"],
+  ["Sự khác biệt", "difference"],
+  ["Hoàn hảo", "perfect"],
+  ["Bất ngờ", "unexpected"],
+  ["Dũng cảm", "brave|courageous"],
+  ["Khiêm tốn", "humble|modest"],
+  ["Lười biếng", "lazy"],
+  ["Chăm chỉ", "hardworking|diligent"],
+  ["Thông minh", "intelligent|smart|clever"],
+  ["Mệt mỏi", "tired|exhausted"],
+  ["Tự hào", "proud"],
+  ["Ghen tị", "jealous|envious"],
+  ["Hối hận", "regret"],
+  ["Hy vọng", "hope"],
+  ["Ước mơ", "dream"]
 ];
 
 /* ---------- tiện ích ---------- */
@@ -257,6 +317,7 @@ function render(r) {
 
   document.querySelectorAll(".cell").forEach((cell, index) => {
     cell.textContent = r.board[index];
+    cell.className = "cell" + (r.board[index] === "X" ? " x" : r.board[index] === "O" ? " o" : "");
     cell.disabled = !myTurn || !!r.board[index];
   });
 
@@ -310,9 +371,9 @@ async function checkAnswer() {
     .replace(/[.!?]/g, "")
     .replace(/\s+/g, " ");
 
-  const correct = words[room.question_idx][1];
+  const accepted = words[room.question_idx][1].split("|");
 
-  if (answer !== correct) {
+  if (!accepted.includes(answer)) {
     $("answerMessage").textContent = "Chưa đúng, thử lại nhé!";
     $("answer").value = "";
     return;
