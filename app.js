@@ -1,11 +1,6 @@
 const SUPABASE_URL = "https://hifixzcvrjymetxxtvlp.supabase.co";
-
 const SUPABASE_KEY = "sb_publishable_XbHLlO1T3pbbAWK973jHAg_lJSOrF9m";
-
-const db = window.supabase.createClient(
-  SUPABASE_URL,
-  SUPABASE_KEY
-);
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const $ = id => document.getElementById(id);
 
@@ -13,11 +8,9 @@ let selectedMode = "3";
 let playerName = "";
 let roomCode = "";
 let playerNumber = 1;
-let board = [];
-let scores = [0, 0];
-let currentTurn = 1;
-let canMove = false;
-let roundFinished = false;
+let room = null;
+let lastQuestion = -1;
+let channel = null;
 
 const words = [
   ["Xin chào", "hello"],
@@ -38,18 +31,7 @@ const words = [
   ["Chúc may mắn", "good luck"]
 ];
 
-let currentQuestion = null;
-
-document.querySelectorAll(".mode").forEach(button => {
-  button.addEventListener("click", () => {
-    document.querySelectorAll(".mode").forEach(b =>
-      b.classList.remove("active")
-    );
-
-    button.classList.add("active");
-    selectedMode = button.dataset.mode;
-  });
-});
+/* ---------- tiện ích ---------- */
 
 function showMessage(text) {
   $("message").textContent = text;
@@ -59,7 +41,34 @@ function createCode() {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
 }
 
-$("createBtn").addEventListener("click", () => {
+function randomQuestion(exclude = -1) {
+  let i;
+  do {
+    i = Math.floor(Math.random() * words.length);
+  } while (i === exclude && words.length > 1);
+  return i;
+}
+
+function emptyBoard(mode) {
+  const size = Number(mode);
+  return Array(size * size).fill("");
+}
+
+/* ---------- chọn chế độ ---------- */
+
+document.querySelectorAll(".mode").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll(".mode").forEach(b =>
+      b.classList.remove("active")
+    );
+    button.classList.add("active");
+    selectedMode = button.dataset.mode;
+  });
+});
+
+/* ---------- tạo phòng ---------- */
+
+$("createBtn").addEventListener("click", async () => {
   playerName = $("playerName").value.trim();
 
   if (!playerName) {
@@ -67,37 +76,93 @@ $("createBtn").addEventListener("click", () => {
     return;
   }
 
+  showMessage("Đang tạo phòng...");
+
+  let data = null;
+
+  for (let attempt = 0; attempt < 5 && !data; attempt++) {
+    const result = await db
+      .from("rooms")
+      .insert({
+        code: createCode(),
+        mode: Number(selectedMode),
+        p1_name: playerName,
+        board: emptyBoard(selectedMode),
+        question_idx: randomQuestion(),
+        status: "waiting"
+      })
+      .select()
+      .single();
+
+    if (!result.error) data = result.data;
+  }
+
+  if (!data) {
+    showMessage("Không tạo được phòng, thử lại nhé!");
+    return;
+  }
+
   playerNumber = 1;
-  roomCode = createCode();
+  roomCode = data.code;
 
   $("code").textContent = roomCode;
-  $("waitingText").textContent =
-    "Đang chờ người chơi thứ hai...";
-
+  $("waitingText").textContent = "Đang chờ người chơi thứ hai...";
   $("home").classList.add("hidden");
   $("waiting").classList.remove("hidden");
 
-  localStorage.setItem("englishBattleRoom", JSON.stringify({
-    roomCode,
-    selectedMode,
-    playerName
-  }));
-
   showMessage("");
+  subscribeRoom();
+  render(data);
 });
 
-$("joinBtn").addEventListener("click", () => {
-  playerName = $("playerName").value.trim();
-  roomCode = $("roomCode").value.trim().toUpperCase();
+/* ---------- vào phòng ---------- */
 
-  if (!playerName || !roomCode) {
+$("joinBtn").addEventListener("click", async () => {
+  playerName = $("playerName").value.trim();
+  const code = $("roomCode").value.trim().toUpperCase();
+
+  if (!playerName || !code) {
     showMessage("Nhập tên và mã phòng nhé!");
     return;
   }
 
-  showMessage(
-    "Chức năng phòng online sẽ được kết nối ở bước tiếp theo."
-  );
+  showMessage("Đang vào phòng...");
+
+  const found = await db
+    .from("rooms")
+    .select()
+    .eq("code", code)
+    .maybeSingle();
+
+  if (found.error || !found.data) {
+    showMessage("Không tìm thấy phòng này!");
+    return;
+  }
+
+  if (found.data.p2_name) {
+    showMessage("Phòng đã đủ 2 người!");
+    return;
+  }
+
+  // chỉ cập nhật nếu chưa ai khác vào trước
+  const joined = await db
+    .from("rooms")
+    .update({ p2_name: playerName, status: "playing" })
+    .eq("code", code)
+    .is("p2_name", null)
+    .select();
+
+  if (joined.error || !joined.data || joined.data.length === 0) {
+    showMessage("Không vào được phòng, thử lại nhé!");
+    return;
+  }
+
+  playerNumber = 2;
+  roomCode = code;
+
+  showMessage("");
+  subscribeRoom();
+  render(joined.data[0]);
 });
 
 $("copyBtn").addEventListener("click", async () => {
@@ -105,82 +170,122 @@ $("copyBtn").addEventListener("click", async () => {
     await navigator.clipboard.writeText(roomCode);
     $("waitingText").textContent = "Đã sao chép mã phòng!";
   } catch {
-    $("waitingText").textContent =
-      "Mã phòng của bạn: " + roomCode;
+    $("waitingText").textContent = "Mã phòng của bạn: " + roomCode;
   }
 });
 
-function startGame() {
+/* ---------- realtime ---------- */
+
+function subscribeRoom() {
+  if (channel) db.removeChannel(channel);
+
+  channel = db
+    .channel("room-" + roomCode)
+    .on(
+      "postgres_changes",
+      {
+        event: "UPDATE",
+        schema: "public",
+        table: "rooms",
+        filter: `code=eq.${roomCode}`
+      },
+      payload => render(payload.new)
+    )
+    .subscribe();
+}
+
+/* ---------- hiển thị ---------- */
+
+function buildBoard(size, length) {
+  const boardElement = $("board");
+  boardElement.innerHTML = "";
+  boardElement.className = size === 3 ? "board" : "board large";
+  boardElement.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+
+  for (let i = 0; i < length; i++) {
+    const cell = document.createElement("button");
+    cell.className = "cell";
+    cell.addEventListener("click", () => makeMove(i));
+    boardElement.appendChild(cell);
+  }
+}
+
+function render(r) {
+  room = r;
+  selectedMode = String(r.mode);
+
+  if (r.status === "waiting") return;
+
+  $("home").classList.add("hidden");
   $("waiting").classList.add("hidden");
   $("game").classList.remove("hidden");
 
-  $("name1").textContent = playerName;
-  $("name2").textContent = "Đối thủ";
+  const size = Number(r.mode);
 
-  scores = [0, 0];
-  currentTurn = 1;
-  roundFinished = false;
+  if ($("board").children.length !== r.board.length) {
+    buildBoard(size, r.board.length);
+  }
 
-  resetBoard();
-  newQuestion();
-  updateGame();
-}
+  $("name1").textContent = r.p1_name || "Người chơi 1";
+  $("name2").textContent = r.p2_name || "Đối thủ";
+  $("score1").textContent = r.wins[0];
+  $("score2").textContent = r.wins[1];
 
-function resetBoard() {
-  const size = Number(selectedMode);
-  board = Array(size * size).fill("");
+  // câu hỏi mới
+  if (r.question_idx !== lastQuestion) {
+    lastQuestion = r.question_idx;
+    $("word").textContent = words[r.question_idx][0];
+    $("answer").value = "";
+    $("answerMessage").textContent = "";
+  }
 
-  const boardElement = $("board");
-  boardElement.innerHTML = "";
+  const playing = r.status === "playing";
+  const myTurn = playing && r.mover === playerNumber;
 
-  boardElement.className =
-    size === 3 ? "board" : "board large";
+  if (!playing) {
+    $("turn").textContent = "Ván đã kết thúc";
+  } else if (r.mover === null) {
+    $("turn").textContent = "Trả lời đúng trước để được đánh!";
+  } else if (myTurn) {
+    $("turn").textContent = "Bạn được đánh! Hãy chọn một ô.";
+  } else {
+    $("turn").textContent = "Đối thủ đang chọn ô...";
+  }
 
-  boardElement.style.gridTemplateColumns =
-    `repeat(${size}, 1fr)`;
-
-  board.forEach((value, index) => {
-    const cell = document.createElement("button");
-
-    cell.className = "cell";
-    cell.textContent = value;
-
-    cell.addEventListener("click", () => {
-      makeMove(index);
-    });
-
-    boardElement.appendChild(cell);
-  });
-}
-
-function newQuestion() {
-  currentQuestion =
-    words[Math.floor(Math.random() * words.length)];
-
-  $("word").textContent = currentQuestion[0];
-  $("answer").value = "";
-  $("answerMessage").textContent = "";
-}
-
-function updateGame() {
-  $("score1").textContent = scores[0];
-  $("score2").textContent = scores[1];
-
-  $("turn").textContent =
-    currentTurn === playerNumber
-      ? "Đến lượt bạn!"
-      : "Đang chờ đối thủ...";
+  $("answer").disabled = !playing || r.mover !== null;
+  $("answerBtn").disabled = !playing || r.mover !== null;
 
   document.querySelectorAll(".cell").forEach((cell, index) => {
-    cell.textContent = board[index];
-
-    cell.disabled =
-      !canMove ||
-      currentTurn !== playerNumber ||
-      !!board[index] ||
-      roundFinished;
+    cell.textContent = r.board[index];
+    cell.disabled = !myTurn || !!r.board[index];
   });
+
+  // kết quả
+  if (r.status === "finished") {
+    if (r.winner === 0) {
+      $("winner").textContent = "Ván đấu hòa!";
+    } else {
+      const name = r.winner === 1 ? r.p1_name : r.p2_name;
+      $("winner").textContent = name + " chiến thắng!";
+    }
+
+    const ready = r.ready || [];
+    $("readyText").textContent = ready.includes(playerNumber)
+      ? "Đang chờ đối thủ xác nhận..."
+      : "";
+
+    $("result").classList.remove("hidden");
+
+    // người chơi 1 chịu trách nhiệm bắt đầu ván mới khi cả hai đã sẵn sàng
+    if (playerNumber === 1 && ready.includes(1) && ready.includes(2)) {
+      startNextRound();
+    }
+  } else {
+    $("result").classList.add("hidden");
+  }
 }
+
+/* ---------- trả lời: ai đúng trước được đánh ---------- */
 
 $("answerBtn").addEventListener("click", checkAnswer);
 
@@ -188,14 +293,16 @@ $("answer").addEventListener("keydown", event => {
   if (event.key === "Enter") checkAnswer();
 });
 
-function checkAnswer() {
-  if (currentTurn !== playerNumber) {
+async function checkAnswer() {
+  if (!room || room.status !== "playing") return;
+
+  if (room.mover !== null) {
     $("answerMessage").textContent =
-      "Chưa đến lượt bạn!";
+      room.mover === playerNumber
+        ? "Bạn được đánh rồi, chọn một ô nhé!"
+        : "Đối thủ đã trả lời trước!";
     return;
   }
-
-  if (roundFinished) return;
 
   const answer = $("answer").value
     .trim()
@@ -203,61 +310,90 @@ function checkAnswer() {
     .replace(/[.!?]/g, "")
     .replace(/\s+/g, " ");
 
-  const correct = currentQuestion[1];
+  const correct = words[room.question_idx][1];
 
-  if (answer === correct) {
-    canMove = true;
-    scores[playerNumber - 1] += 1;
+  if (answer !== correct) {
+    $("answerMessage").textContent = "Chưa đúng, thử lại nhé!";
+    $("answer").value = "";
+    return;
+  }
 
-    $("answerMessage").textContent =
-      "Chính xác! Hãy chọn một ô để đánh.";
+  // Supabase quyết định ai nhanh hơn: chỉ ghi được khi mover còn null
+  const result = await db
+    .from("rooms")
+    .update({ mover: playerNumber })
+    .eq("code", roomCode)
+    .eq("status", "playing")
+    .is("mover", null)
+    .select();
 
-    updateGame();
+  if (result.error) {
+    $("answerMessage").textContent = "Có lỗi, thử lại nhé!";
+    return;
+  }
+
+  if (!result.data || result.data.length === 0) {
+    $("answerMessage").textContent = "Đối thủ nhanh hơn rồi!";
+    return;
+  }
+
+  $("answerMessage").textContent = "Chính xác! Hãy chọn một ô để đánh.";
+  render(result.data[0]);
+}
+
+/* ---------- đánh cờ ---------- */
+
+async function makeMove(index) {
+  if (!room || room.status !== "playing") return;
+  if (room.mover !== playerNumber || room.board[index]) return;
+
+  const newBoard = [...room.board];
+  newBoard[index] = playerNumber === 1 ? "X" : "O";
+
+  let changes;
+
+  if (checkWinner(newBoard, index, Number(room.mode))) {
+    const wins = [...room.wins];
+    wins[playerNumber - 1] += 1;
+
+    changes = {
+      board: newBoard,
+      status: "finished",
+      winner: playerNumber,
+      wins,
+      mover: null,
+      ready: []
+    };
+  } else if (newBoard.every(cell => cell !== "")) {
+    changes = {
+      board: newBoard,
+      status: "finished",
+      winner: 0,
+      mover: null,
+      ready: []
+    };
   } else {
-    $("answerMessage").textContent =
-      "Chưa đúng, thử lại nhé!";
+    changes = {
+      board: newBoard,
+      mover: null,
+      question_idx: randomQuestion(room.question_idx)
+    };
   }
 
-  $("answer").value = "";
+  const result = await db
+    .from("rooms")
+    .update(changes)
+    .eq("code", roomCode)
+    .eq("mover", playerNumber)
+    .eq("status", "playing")
+    .select();
+
+  if (!result.error && result.data && result.data.length > 0) {
+    render(result.data[0]);
+  }
 }
 
-function makeMove(index) {
-  if (!canMove || roundFinished) return;
-  if (currentTurn !== playerNumber || board[index]) return;
-
-  board[index] = playerNumber === 1 ? "X" : "O";
-
-  canMove = false;
-
-  updateGame();
-
-  if (checkWinner(index)) {
-    roundFinished = true;
-
-    $("winner").textContent =
-      playerName + " chiến thắng!";
-
-    $("result").classList.remove("hidden");
-    return;
-  }
-
-  if (board.every(cell => cell !== "")) {
-    roundFinished = true;
-
-    $("winner").textContent = "Ván đấu hòa!";
-
-    $("result").classList.remove("hidden");
-    return;
-  }
-
-  currentTurn = currentTurn === 1 ? 2 : 1;
-
-  newQuestion();
-  updateGame();
-}
-
-function checkWinner(lastIndex) {
-  const size = Number(selectedMode);
+function checkWinner(board, lastIndex, size) {
   const needed = size === 3 ? 3 : 5;
 
   const row = Math.floor(lastIndex / size);
@@ -295,17 +431,45 @@ function checkWinner(lastIndex) {
   return false;
 }
 
-$("againBtn").addEventListener("click", () => {
-  if (!roundFinished) return;
+/* ---------- chơi tiếp: cả hai cùng xác nhận ---------- */
 
-  $("result").classList.add("hidden");
+$("againBtn").addEventListener("click", async () => {
+  if (!room || room.status !== "finished") return;
 
-  resetBoard();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const latest = await db
+      .from("rooms")
+      .select()
+      .eq("code", roomCode)
+      .single();
 
-  currentTurn = 1;
-  roundFinished = false;
-  canMove = false;
+    if (latest.error) return;
 
-  newQuestion();
-  updateGame();
+    const ready = latest.data.ready || [];
+
+    if (ready.includes(playerNumber)) {
+      render(latest.data);
+      return;
+    }
+
+    await db
+      .from("rooms")
+      .update({ ready: [...ready, playerNumber] })
+      .eq("code", roomCode);
+  }
 });
+
+async function startNextRound() {
+  await db
+    .from("rooms")
+    .update({
+      board: emptyBoard(room.mode),
+      status: "playing",
+      winner: null,
+      mover: null,
+      ready: [],
+      question_idx: randomQuestion(room.question_idx)
+    })
+    .eq("code", roomCode)
+    .eq("status", "finished");
+}
