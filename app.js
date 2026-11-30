@@ -1,3 +1,11 @@
+const SUPABASE_URL = "https://hifixzcvrjymetxxtvlp.supabase.co";
+
+const SUPABASE_KEY = "sb_publishable_XbHLlO1T3pbbAWK973jHAg_lJSOrF9m";
+
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
 
 const $ = id => document.getElementById(id);
 
